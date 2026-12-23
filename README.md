@@ -116,6 +116,13 @@ Not validated: Waymo's mileage and benchmark, which nobody independent has publi
 
 ## What I learned
 
-- TODO
-- TODO
-- TODO
+- **The exposure matters as much as the crash count.** Waymo only publishes running totals for each map cell, so I had to subtract
+  consecutive releases and split cells that cross ZIP borders before I could estimate any rate.
+- **A probability above 0.999 is only as good as its inputs.** It assumes the mileage and the benchmark are right, so I also
+  report how wrong they would have to be. In Los Angeles, a 1.6x undercount of injury crashes would undo the result.
+- **More detail needs more data.** The ZIP map clearly helped with all reported crashes, but the injury crashes I could use, 148
+  of them, were too few to show local differences. I read those by county only.
+- **A simulation tests the code, not the world.** The 95% intervals held the true rate 95.7% of the time on simulated data. That
+  shows the model works when its assumptions are right, and says nothing about real cars.
+- **A falling line is not always a trend.** NHTSA changed its reporting rules in June 2025, so I can't read the drop in reported
+  crashes as a safety improvement.
