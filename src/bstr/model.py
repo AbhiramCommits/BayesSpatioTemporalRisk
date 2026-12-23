@@ -23,7 +23,7 @@ import pandas as pd
 import pymc as pm
 import pytensor.tensor as pt
 
-from .config import Priors, SimConfig
+from .config import Priors, RealConfig, SimConfig, covariate_columns, exposure_units
 
 VARIANTS = ("pooled", "region", "time", "full")
 
@@ -31,7 +31,7 @@ VARIANTS = ("pooled", "region", "time", "full")
 def build_model(
     df: pd.DataFrame,
     adjacency_edges: tuple[np.ndarray, np.ndarray],
-    cfg: SimConfig,
+    cfg: SimConfig | RealConfig,
     priors: Priors | None = None,
     variant: str = "full",
 ) -> pm.Model:
@@ -62,8 +62,8 @@ def build_model(
     cell_idx = df["cell_id"].to_numpy(dtype=int)
     time_idx = df["time_block"].to_numpy(dtype=int)
     region_idx = df["region_id"].to_numpy(dtype=int)
-    X = df[["intersection_density", "pedestrian_density"]].to_numpy(dtype=float)
-    exposure_1k = df["exposure_miles"].to_numpy(dtype=float) / 1000.0
+    X = df[covariate_columns(df)].to_numpy(dtype=float)
+    exposure_1k = exposure_units(df)
     y = df["event_count"].to_numpy(dtype=int)
 
     coords = {
@@ -180,7 +180,7 @@ def posterior_rate_draws(idata: Any, df: pd.DataFrame) -> np.ndarray:
     post = idata.posterior
     alpha = _flat(post["alpha"])
     beta = _flat(post["beta"])  # (sample, 2)
-    X = df[["intersection_density", "pedestrian_density"]].to_numpy(float)
+    X = df[covariate_columns(df)].to_numpy(float)
     eta = alpha[:, None] + beta @ X.T
 
     if "region_effect" in post:

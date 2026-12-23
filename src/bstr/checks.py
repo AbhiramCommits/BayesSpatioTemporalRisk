@@ -12,7 +12,7 @@ import pandas as pd
 from scipy.special import logsumexp
 from scipy.stats import nbinom, poisson
 
-from .config import Priors, SimConfig
+from .config import Priors, RealConfig, SimConfig, exposure_units
 from .model import (
     _flat,
     build_model,
@@ -59,6 +59,32 @@ def ppc_test_statistics(idata) -> tuple[pd.DataFrame, dict[str, np.ndarray]]:
             }
         )
     return pd.DataFrame(rows), rep
+
+
+def group_ppc(idata, df: pd.DataFrame, by: str) -> pd.DataFrame:
+    """Observed count per group against its 95% posterior predictive interval.
+
+    `p_value` is two-sided and uses the mid-p convention, because counts are discrete.
+    """
+    pp = idata.posterior_predictive["y"].values
+    pp = pp.reshape(-1, pp.shape[-1])
+    rows = []
+    for key, idx in df.reset_index(drop=True).groupby(by).indices.items():
+        rep = pp[:, idx].sum(axis=1)
+        observed = int(df["event_count"].to_numpy()[idx].sum())
+        upper = float(np.mean(rep > observed) + 0.5 * np.mean(rep == observed))
+        low, high = np.percentile(rep, [2.5, 97.5])
+        rows.append(
+            {
+                by: key,
+                "observed": observed,
+                "replicated_mean": float(rep.mean()),
+                "low": float(low),
+                "high": float(high),
+                "p_value": 2.0 * min(upper, 1.0 - upper),
+            }
+        )
+    return pd.DataFrame(rows)
 
 
 def plot_ppc_overlay(idata, path: Path) -> None:
@@ -117,7 +143,7 @@ def holdout_log_predictive_density(idata, df: pd.DataFrame, n_quadrature: int = 
     density is log(mean over posterior draws of p(y_new | theta)).
     """
     rate = posterior_rate_draws(idata, df)
-    mu = rate * (df["exposure_miles"].to_numpy(float) / 1000.0)
+    mu = rate * exposure_units(df)
     y = df["event_count"].to_numpy(float)
     n_draws = len(mu)
 
@@ -153,7 +179,7 @@ def frequentist_log_predictive_density(fit, df: pd.DataFrame) -> dict:
 
     X = design_matrix(df, fit.fixed_effects, fit.n_regions, fit.n_time_blocks)
     mu = np.asarray(
-        fit.result.predict(X, offset=np.log(df["exposure_miles"].to_numpy(float) / 1000.0))
+        fit.result.predict(X, offset=np.log(exposure_units(df)))
     )
     y = df["event_count"].to_numpy(float)
     if fit.name == "negative_binomial":
@@ -173,18 +199,19 @@ def frequentist_log_predictive_density(fit, df: pd.DataFrame) -> dict:
 def fit_bayesian_model_set(
     train: pd.DataFrame,
     edges,
-    cfg: SimConfig,
+    cfg: SimConfig | RealConfig,
     draws: int = 500,
     tune: int = 500,
     chains: int = 2,
     target_accept: float = 0.9,
     seed: int = 20260101,
+    priors: Priors | None = None,
 ) -> dict:
     """Fit M0 pooled, M1 +region, M2 +AR(1); M3 is supplied separately from Step 4."""
     fits = {}
     for i, variant in enumerate(("pooled", "region", "time")):
         name = {"pooled": "M0_pooled", "region": "M1_region", "time": "M2_time"}[variant]
-        model = build_model(train, edges, cfg, Priors(), variant=variant)
+        model = build_model(train, edges, cfg, priors or Priors(), variant=variant)
         fits[name] = fit_model(
             model,
             draws=draws,
@@ -224,9 +251,10 @@ def _config_metrics(idata, df: pd.DataFrame) -> dict:
     w = df["exposure_miles"].to_numpy(float)
     fleet_draws = (rate * w).sum(axis=1) / w.sum()
     summary = posterior_rate_summary(idata, df)
-    covered = (summary["ci_low"] <= summary["true_rate_per_1k_miles"]) & (
-        summary["true_rate_per_1k_miles"] <= summary["ci_high"]
-    )
+    coverage = float("nan")  # only simulated data has a known true rate
+    if "true_rate_per_1k_miles" in summary:
+        truth = summary["true_rate_per_1k_miles"]
+        coverage = float(((summary["ci_low"] <= truth) & (truth <= summary["ci_high"])).mean())
 
     alpha = _flat(idata.posterior["alpha"])
     beta = _flat(idata.posterior["beta"])
@@ -243,7 +271,7 @@ def _config_metrics(idata, df: pd.DataFrame) -> dict:
         "fleet_rate_per_1k": float(fleet_draws.mean()),
         "fleet_rate_low": float(np.percentile(fleet_draws, 2.5)),
         "fleet_rate_high": float(np.percentile(fleet_draws, 97.5)),
-        "coverage_95": float(covered.mean()),
+        "coverage_95": coverage,
     }
     for name in ("sigma_region", "sigma_phi", "sigma_tau", "sigma_nugget", "rho"):
         if name in idata.posterior:
@@ -267,12 +295,13 @@ def _config_metrics(idata, df: pd.DataFrame) -> dict:
 def prior_sweep(
     df: pd.DataFrame,
     edges,
-    cfg: SimConfig,
+    cfg: SimConfig | RealConfig,
     draws: int = 250,
     tune: int = 250,
     chains: int = 2,
     seed: int = 20260101,
     reference_idata=None,
+    base_priors: Priors | None = None,
 ) -> pd.DataFrame:
     """Refit the full model across sigma x beta prior scales.
 
@@ -284,7 +313,8 @@ def prior_sweep(
     rows = []
     for s_idx, sigma_scale in enumerate((0.5, 1.0, 2.0)):
         for b_idx, beta_scale in enumerate((0.5, 2.0)):
-            priors = Priors(
+            priors = replace(
+                base_priors or Priors(),
                 SIGMA_REGION=sigma_scale,
                 SIGMA_PHI=sigma_scale,
                 SIGMA_TAU=sigma_scale,

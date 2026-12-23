@@ -1,46 +1,34 @@
-# Risk readout: night operations in Region 3
+# Risk readout: injury crashes of Waymo's driverless service
 
-**Question.** Can the fleet expand night operations (time blocks 22,23,0,1,2,3,4) into Region 3 while holding the critical-event rate at or below the assurance threshold of 2.0 events per 1,000 miles with at least 95% posterior probability?
+**Question.** In each county, was the rate of injury crashes from 2025Q4 to 2026Q3 below the published human benchmark, with at least 95% posterior probability?
 
-## Method in three sentences
+**Answer.** 6 GO, if the exposure assumptions below hold.
 
-Raw geo-tagged event and mileage logs were rolled up with Spark SQL into a 12 x 12 cell by 24 hour-of-day exposure table covering 60 days and 1.20 million fleet miles. A Bayesian hierarchical Poisson model with a log-exposure offset, a spatial ICAR effect, an AR(1) hour-of-day effect, partial region pooling, and a cell x time-block nugget was fitted in PyMC. The assurance decision integrates the posterior over the cells and night blocks in the requested region, exposure-weighting each draw, and asks for the posterior probability that the rate is at or below the threshold.
+| County | Miles (M) | Injury crashes | Rate per M miles (95% interval) | Human benchmark | P(below benchmark) | Decision | Undercount that would flip a GO |
+|---|---:|---:|---:|---:|---:|---|---:|
+| Los Angeles | 56.8 | 46 | 0.80 (0.60 to 1.03) | 1.54 | > 0.999 | GO | 1.6x |
+| Phoenix (Maricopa) | 46.0 | 23 | 0.48 (0.34 to 0.66) | 1.24 | > 0.999 | GO | 2.0x |
+| San Francisco | 38.9 | 24 | 0.64 (0.46 to 0.87) | 3.98 | > 0.999 | GO | 4.8x |
+| San Mateo | 7.8 | 0 | 0.20 (0.02 to 0.47) | 2.04 | > 0.999 | GO | 4.9x |
+| Santa Clara | 8.4 | 0 | 0.20 (0.02 to 0.47) | 1.41 | > 0.999 | GO | 3.4x |
+| Austin (Travis) | 20.4 | 10 | 0.49 (0.27 to 0.79) | 1.61 | > 0.999 | GO | 2.2x |
 
-## Result
+The last column says how many times more injury crashes there would have to be, or how many times fewer miles, before the decision stops being a GO. The smallest margin is 1.6x.
 
-- Posterior rate: **0.85 events per 1,000 miles** (95% CrI 0.70 to 1.03).
-- P(rate <= 2.0) = **1.000** (gate: 95%).
-- Decision: **GO** for Region 3 (region_id=3), time blocks 22, 23, 0, 1, 2, 3, 4 (night).
-- Precision: No additional mileage is required to reach the target CrI width of 0.50; the current width is 0.33 events per 1k miles.
+## What the decision assumes
 
-## Comparison with the pooled fleet-wide baseline
+- **Miles.** Waymo's published rider-only miles per map cell are correct. Quarterly miles are differences between its cumulative releases, and miles in a cell that crosses a ZIP border are split by area.
+- **Crashes without a ZIP code.** 88 of 1,014 crashes could not be placed, most of them from mid-2025. Each county's miles in a quarter were scaled by the share of its crashes that could be placed, which assumes the others are missing at random.
+- **Reporting.** An injury crash is one where the report to NHTSA mentions any injury. In June 2025 NHTSA changed what has to be reported, so trends in all reported crashes are not trends in safety.
+- **Benchmark.** The human rates are Waymo's, for 2022, and count only injuries the police recorded. I used the lower of the two published variants. They are treated as exact.
+- **One source.** Waymo publishes the miles, the benchmark and the list of rider-only crashes. Every crash was also found in NHTSA's own files, but nobody independent has published the miles.
+- **San Mateo and Santa Clara** only have usable miles from 2026Q1 and no injury crash since then, so their estimates lean on the other counties.
 
-The pooled Poisson GLM has a point estimate of 1.30 events per 1k miles for this slice and would say GO on a point-estimate basis. For the headline question the pooled point estimate agrees (it implies GO; the Bayesian rule returns GO). Across all 18 region x time-slice decisions, the pooled model declares GO in 15, whereas the Bayesian model returns GO in 12, NO-GO in 4, and INSUFFICIENT EVIDENCE in 2; the two rules disagree in 3 slices. The disagreements are concentrated in Region 4, where the pooled covariate-only rate sits below the threshold but the regionally resolved posterior interval does not clear it.
+## What the data can't support
 
-| Region | Slice | Posterior mean | 95% CrI | P(rate > 2.0) | Decision |
-|---:|---|---:|---|---:|---|
-| 5 | evening | 2.61 | [2.25, 2.99] | 1.000 | NO-GO |
-| 4 | evening | 2.52 | [2.18, 2.90] | 0.999 | NO-GO |
-| 5 | day | 2.37 | [2.09, 2.66] | 0.996 | NO-GO |
+- **No causal claim.** Human drivers in the benchmark differ in roads, times, weather and vehicles.
+- **No statement about serious injuries or deaths.** They are far too rare in this many miles.
+- **No statement about places without service, or about other companies.** Nobody else publishes miles in this detail.
+- **No approval to expand.** GO only means that the past rate was below the benchmark.
 
-## Key assumptions
-
-- Exposure (fleet miles) is measured exactly and enters as a known offset.
-- The event rate is log-linear in two standardized covariates plus additive spatial, temporal, region, and nugget effects; the rate is constant within a cell x hour-of-day over the 60-day window.
-- The modelled outcome is all recorded safety events (all severities). Because critical events are a subset (observed critical rate 0.079 per 1k miles), the all-event gate is stricter than a critical-only gate and is used conservatively.
-
-## Top three caveats
-
-1. **Simulated data.** The ground truth is a seeded simulation, so the excellent recovery (RMSE 0.47 vs pooled GLM 1.09; 95% CrI empirical coverage 95.7%) validates the pipeline, not real safety performance.
-2. **Spatial smoothing and identifiability.** The ICAR prior shrinks local effects toward neighbours (posterior-mean phi correlation 0.73 with truth), so a narrow hotspot smaller than a few cells can be attenuated even when its regional rate is high.
-3. **Unmodelled uncertainty.** Exposure error, severity misclassification, model-form error, and day-level heterogeneity beyond the nugget are not in the interval. The decision should be treated as a lower bound on uncertainty.
-
-## Validation context (from this build)
-
-- 95% credible-interval empirical coverage across all 3,456 cell x time-block rates: 95.7%.
-- LOO improvement of the full model over the pooled Bayesian baseline: 188.8 elpd (difference SE 24.6).
-- Prior-sensitivity sweep: maximum shift in the fleet-wide rate estimate 0.010 events per 1k miles.
-
-Figures: `figures/risk_map.png`, `figures/spatial_recovery.png`, `figures/temporal_recovery.png`, `figures/ppc_stats.png`.
-
-_Generated programmatically from artifacts in this repository; the numbers above are not hand-entered._
+Written by `scripts/real_readout.py` from `results/real/`.
