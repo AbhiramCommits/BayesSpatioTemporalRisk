@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 import statsmodels.api as sm
 
-COVARIATES = ["intersection_density", "pedestrian_density"]
+from .config import covariate_columns, exposure_units
 
 
 @dataclass
@@ -34,14 +34,8 @@ def design_matrix(
     n_time_blocks: int = 24,
 ) -> pd.DataFrame:
     """Intercept + standardized covariates + optional unpooled region/time dummies."""
-    X = pd.DataFrame(
-        {
-            "const": 1.0,
-            "intersection_density": df["intersection_density"].to_numpy(float),
-            "pedestrian_density": df["pedestrian_density"].to_numpy(float),
-        },
-        index=df.index,
-    )
+    X = df[covariate_columns(df)].astype(float)
+    X.insert(0, "const", 1.0)
     if fixed_effects:
         regions = pd.Categorical(df["region_id"], categories=range(n_regions))
         blocks = pd.Categorical(df["time_block"], categories=range(n_time_blocks))
@@ -52,7 +46,7 @@ def design_matrix(
 
 
 def _offset(df: pd.DataFrame) -> np.ndarray:
-    return np.log(df["exposure_miles"].to_numpy(float) / 1000.0)
+    return np.log(exposure_units(df))
 
 
 def fit_pooled_poisson(df: pd.DataFrame) -> BaselineFit:
@@ -90,7 +84,7 @@ def predict_rate(fit: BaselineFit, df: pd.DataFrame) -> np.ndarray:
     """Predicted events per 1,000 miles (the exposure offset cancels)."""
     X = design_matrix(df, fit.fixed_effects, fit.n_regions, fit.n_time_blocks)
     mu = fit.result.predict(X, offset=_offset(df))
-    return np.asarray(mu, float) / (df["exposure_miles"].to_numpy(float) / 1000.0)
+    return np.asarray(mu, float) / exposure_units(df)
 
 
 def poisson_deviance(y: np.ndarray, mu: np.ndarray) -> float:
@@ -121,7 +115,7 @@ def evaluate_baseline(
 
     ci = res.conf_int()
     cov_ci = {}
-    for i, name in enumerate(COVARIATES):
+    for i, name in enumerate(covariate_columns(df_all)):
         low, high = float(ci.loc[name, 0]), float(ci.loc[name, 1])
         cov_ci[name] = {
             "estimate": float(res.params[name]),

@@ -421,7 +421,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--time-blocks", type=str, default="22,23,0,1,2,3,4")
     parser.add_argument("--target-width", type=float, default=TARGET_CRI_WIDTH)
     parser.add_argument(
-        "--report", type=Path, default=REPORTS_DIR / "risk_readout.md"
+        "--report", type=Path, default=REPORTS_DIR / "simulation_readout.md"
     )
     args = parser.parse_args(argv)
 

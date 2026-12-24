@@ -71,6 +71,33 @@ class Priors:
     RHO_B: float = 2.0
 
 
+@dataclass(frozen=True)
+class RealConfig:
+    """Sizes of the real-data table: ZIP areas x quarters x counties."""
+
+    N_CELLS: int
+    N_TIME_BLOCKS: int
+    N_REGIONS: int
+    SEED: int = 20260101
+
+
+# The two covariates of each dataset; both are standardized.
+SIMULATED_COVARIATES = ("intersection_density", "pedestrian_density")
+REAL_COVARIATES = ("human_crash_rate", "traffic_density")
+
+
+def covariate_columns(df) -> list[str]:
+    """The covariate columns that ``df`` carries."""
+    real = all(name in df for name in REAL_COVARIATES)
+    return list(REAL_COVARIATES if real else SIMULATED_COVARIATES)
+
+
+def exposure_units(df):
+    """Exposure in rate units: ``unit_miles`` if the table has it, else 1,000 miles."""
+    unit = df["unit_miles"].to_numpy(float) if "unit_miles" in df else 1000.0
+    return df["exposure_miles"].to_numpy(float) / unit
+
+
 # The single holdout split reused by every model in the repository.
 HOLDOUT_FRACTION = 0.20
 HOLDOUT_SEED_OFFSET = 303

@@ -1,0 +1,45 @@
+{
+  "quarters": [
+    "2024Q4",
+    "2025Q1",
+    "2025Q2",
+    "2025Q3",
+    "2025Q4",
+    "2026Q1",
+    "2026Q2",
+    "2026Q3"
+  ],
+  "counties": [
+    "Los Angeles",
+    "Maricopa",
+    "San Francisco",
+    "San Mateo",
+    "Santa Clara",
+    "Travis"
+  ],
+  "zip_areas": 274,
+  "s2_cells": 2420,
+  "rider_only_miles": 271887206.4598034,
+  "share_of_miles_placed_in_a_zip": 1.0,
+  "decreases_set_to_zero_miles": 1280857.1122990348,
+  "crashes": 1014,
+  "crashes_with_injury": 166,
+  "crashes_found_in_nhtsa_files": 1014,
+  "crashes_placed": 926,
+  "injury_crashes_placed": 148,
+  "crashes_without_zip": 86,
+  "human_injury_rate": {
+    "Los Angeles": 1.544619764,
+    "Maricopa": 1.241400933,
+    "San Francisco": 3.978592311,
+    "San Mateo": 2.044779623,
+    "Santa Clara": 1.407463004,
+    "Travis": 1.609317957
+  },
+  "earlier_million_miles": 32.97945226820712,
+  "earlier_crash_rate": 5.154724784919595,
+  "earlier_injury_rate": 0.9096573149858109,
+  "table_rows": 1632,
+  "table_crashes": 926,
+  "rows_dropped_under_one_mile": 20
+}

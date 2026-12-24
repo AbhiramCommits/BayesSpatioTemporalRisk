@@ -8,7 +8,7 @@ from pathlib import Path
 import pandas as pd
 from pyspark.sql import SparkSession
 
-from .config import DATA_DIR, SimConfig
+from .config import DATA_DIR, RealConfig, SimConfig, covariate_columns
 
 log = logging.getLogger(__name__)
 
@@ -97,6 +97,13 @@ def prepare_views(spark: SparkSession, data_dir: Path, cfg: SimConfig) -> None:
     spark.sql(_binning_sql(cfg, "mileage")).createOrReplaceTempView("mileage")
 
 
+def prepare_binned_views(spark: SparkSession, data_dir: Path, cfg: RealConfig) -> None:
+    """Register `events` / `mileage` for logs that already carry cell_id and time_block."""
+    for table in ("events", "mileage"):
+        path = str(Path(data_dir) / f"raw_{table}.parquet")
+        spark.read.parquet(path).createOrReplaceTempView(table)
+
+
 def validate_exposure_table(
     df: pd.DataFrame,
     raw_event_count: int | None = None,
@@ -123,10 +130,12 @@ def validate_exposure_table(
 
 
 def run_aggregation(
-    cfg: SimConfig,
+    cfg: SimConfig | RealConfig,
     data_dir: Path = DATA_DIR,
     out_dir: Path = DATA_DIR,
     verbose: bool = True,
+    prepare=prepare_views,
+    cell_table: str = "ground_truth.parquet",
 ) -> dict:
     """Run the whole raw-log -> exposure-table pipeline and write both parquet tables."""
     data_dir = Path(data_dir)
@@ -135,7 +144,7 @@ def run_aggregation(
 
     spark = get_spark("bstr-aggregate")
     try:
-        prepare_views(spark, data_dir, cfg)
+        prepare(spark, data_dir, cfg)
         raw_event_count = spark.table("events").count()
         raw_mileage_count = spark.table("mileage").count()
 
@@ -149,12 +158,13 @@ def run_aggregation(
         dropped_events = int(dropped_row["events"])
         dropped_miles = float(dropped_row["miles"])
 
-        truth = (
-            spark.read.parquet(str(data_dir / "ground_truth.parquet"))
-            .select("cell_id", "intersection_density", "pedestrian_density", "region_id")
+        cells = spark.read.parquet(str(data_dir / cell_table))
+        covariates = covariate_columns(cells.columns)
+        cells = (
+            cells.select("cell_id", *covariates, "region_id")
             .dropDuplicates(["cell_id"])
         )
-        rollup = rollup.join(truth, on="cell_id", how="left")
+        rollup = rollup.join(cells, on="cell_id", how="left")
         rollup.createOrReplaceTempView("exposure")
 
         exposure_pd = (
@@ -165,8 +175,7 @@ def run_aggregation(
                 "event_count",
                 "critical_count",
                 "n_segments",
-                "intersection_density",
-                "pedestrian_density",
+                *covariates,
                 "region_id",
             )
             .orderBy("cell_id", "time_block")
